@@ -7,64 +7,42 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<header>
-  <div class="brand"><span class="logo">&#128737;</span>
-    <div><h1>SOC Log Analyzer</h1><small>Risk Scoring &amp; Incident Response Suggestions</small></div></div>
-  <div class="actions">
-    <select id="runSelect" title="Previous analysis runs"></select>
-    <button id="sampleBtn" class="ghost">Run sample log</button>
-    <label class="btn primary">Upload log<input id="fileInput" type="file" accept=".log,.txt,text/plain" hidden></label>
-  </div>
-</header>
-
-<main>
-  <div id="empty" class="empty">
-    <h2>No analysis yet</h2>
-    <p>Upload a Linux <code>auth.log</code> / syslog file, or run the built-in simulated sample to see the full pipeline:<br>
-    Parse &rarr; Detect &rarr; Risk Score &rarr; Response Suggestions &rarr; Dashboard.</p>
-  </div>
-  <div id="msg" class="toast" hidden></div>
-
-  <section id="dash" hidden>
-    <div class="kpis" id="kpis"></div>
-    <div class="grid3">
-      <div class="card"><h3>Alerts by severity</h3><div class="chartbox"><canvas id="cSev"></canvas></div></div>
-      <div class="card"><h3>Alerts by detection rule</h3><div class="chartbox"><canvas id="cRule"></canvas></div></div>
-      <div class="card"><h3>Top attacking IPs</h3><div id="attackers"></div></div>
+<div class="app">
+  <aside class="side" id="side">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>
+      <div><b>SOC Analyzer</b><small>AI-powered &middot; open-source</small></div>
     </div>
-    <div class="card"><h3>Login activity timeline (per hour)</h3><div class="chartbox tall"><canvas id="cTime"></canvas></div></div>
+    <nav>
+      <div class="grp">Overview</div>
+      <a href="#/dashboard" data-r="dashboard"><i>&#9638;</i>Dashboard</a>
+      <div class="grp">Threat operations</div>
+      <a href="#/alerts" data-r="alerts"><i>&#9888;</i>Alerts <span class="count" id="nAlerts"></span></a>
+      <a href="#/incidents" data-r="incidents"><i>&#9776;</i>Incidents <span class="count" id="nInc"></span></a>
+      <a href="#/runs" data-r="runs"><i>&#8681;</i>Analyses</a>
+      <div class="grp">Detection</div>
+      <a href="#/rules" data-r="rules"><i>&#9881;</i>Detection rules</a>
+      <a href="#/mitre" data-r="mitre"><i>&#9678;</i>MITRE coverage</a>
+    </nav>
+    <div class="sidefoot">Parse &rarr; Detect &rarr; ML &rarr; Score &rarr; Respond</div>
+  </aside>
 
-    <div class="card">
-      <div class="toolbar"><h3>Incidents <span id="icount" class="muted"></span></h3><span class="muted small">Related alerts merged into one attack story</span></div>
-      <div id="mitre" class="mitre"></div>
-      <div id="incidents"></div>
-    </div>
-
-    <div class="card">
-      <div class="toolbar">
-        <h3>Alerts <span id="count" class="muted"></span></h3>
-        <div class="chips"><button class="chip" data-s="Critical">Critical</button><button class="chip" data-s="High">High</button><button class="chip" data-s="Medium">Medium</button><button class="chip" data-s="Low">Low</button></div>
-        <div class="filters">
-          <input id="q" type="search" placeholder="Search IP, user, host, rule&hellip;">
-          <select id="fSev"><option value="">All severities</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select>
-          <select id="fStatus"><option value="">All statuses</option><option value="new">New</option><option value="investigating">Investigating</option><option value="resolved">Resolved</option><option value="false_positive">False positive</option></select>
-          <select id="fRule"><option value="">All rule types</option></select>
-          <a id="csv" class="btn ghost" href="#">Export CSV</a>
-          <a id="report" class="btn ghost" href="#" target="_blank" rel="noopener">Report</a>
-        </div>
+  <div class="main">
+    <header class="top">
+      <button id="menuBtn" class="ghost menu" aria-label="Menu">&#9776;</button>
+      <div class="ttl"><h1 id="pageTitle">Dashboard</h1><small id="pageSub"></small></div>
+      <input id="gsearch" type="search" placeholder="Search alerts by IP, user, host, rule&hellip;">
+      <div class="tools">
+        <select id="runSel" title="Analysis run"></select>
+        <button id="sampleBtn" class="ghost">Run sample log</button>
+        <label class="btn primary" id="uploadLbl">Upload log<input id="fileInput" type="file" accept=".log,.txt,text/plain" hidden></label>
+        <span id="demoPill" class="pill warn" hidden>Public demo</span>
       </div>
-      <div class="tablewrap"><table id="tbl">
-        <thead><tr><th data-k="score">Score</th><th data-k="severity">Severity</th><th data-k="rule">Detection</th><th data-k="ip">Source IP</th><th data-k="user">User</th><th data-k="host">Host</th><th data-k="time">First seen</th><th data-k="count">Events</th><th data-k="status">Status</th></tr></thead>
-        <tbody></tbody></table></div>
-    </div>
-  </section>
-</main>
-
-<aside id="drawer" hidden>
-  <button id="closeDrawer" class="close" aria-label="Close">&times;</button>
-  <div id="drawerBody"></div>
-</aside>
-
+    </header>
+    <div id="toast" class="toast" hidden></div>
+    <main id="view"></main>
+  </div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>

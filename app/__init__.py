@@ -11,6 +11,8 @@ from flask import Flask, Response, abort, jsonify, render_template, request
 
 from .controller import analyze_text
 from .correlation import build_incidents
+from .detector import RULE_INFO, RULES
+from .scorer import BASE
 from .storage import Storage
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -40,6 +42,11 @@ def create_app(db_path: str | None = None, demo: bool | None = None, password: s
     @app.get("/api/config")
     def config():
         return jsonify(demo=demo)
+
+    @app.get("/api/rules")
+    def rules():
+        return jsonify([{"rule": k, "title": t, "mitre": m, "base": BASE.get(k), "description": RULE_INFO[k],
+                         "type": "ML" if k == "ML_ANOMALY" else "Rule"} for k, (t, m) in RULES.items()])
 
     @app.get("/healthz")
     def healthz():

@@ -36,6 +36,19 @@ RULES = {
 }
 
 
+RULE_INFO = {
+    "BRUTE_FORCE": "5+ failed SSH logins from one IP inside a 5-minute burst.",
+    "USER_ENUMERATION": "3+ non-existent usernames probed from one IP.",
+    "COMPROMISED_LOGIN": "A successful login within 10 minutes after 3+ failures from the same IP.",
+    "PRIV_ESC_COMMAND": "sudo to root running a sensitive command (shell, passwd, useradd, /etc/shadow, netcat...).",
+    "PRIV_ESC_FAILED": "2+ denied sudo or failed su attempts by one user.",
+    "PRIV_GROUP_CHANGE": "A user added to the sudo, wheel, admin, adm or root group.",
+    "NEW_ACCOUNT": "A new local user account was created.",
+    "OFF_HOURS_LOGIN": "A successful login between 23:00 and 05:00.",
+    "ML_ANOMALY": "Isolation Forest flags source IPs whose behaviour differs from all others, even when no rule matches.",
+}
+
+
 def _alert(rule, evs, **extra):
     evs = sorted(evs, key=lambda e: e["timestamp"])
     title, mitre = RULES[rule]
