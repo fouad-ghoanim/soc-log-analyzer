@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Incident report #{{ run.id }} - {{ run.filename }}</title>
+<style>
+body{font:14px/1.5 "Segoe UI",Arial,sans-serif;color:#1a1f36;max-width:900px;margin:30px auto;padding:0 20px}
+h1{margin:0}h2{border-bottom:2px solid #1a1f36;padding-bottom:4px;margin-top:28px}
+.sub{color:#555}.sev{display:inline-block;padding:1px 9px;border-radius:99px;font-weight:700;font-size:12px;color:#fff}
+.Critical{background:#d62246}.High{background:#e8771c}.Medium{background:#b98a00}.Low{background:#2a9d6f}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border:1px solid #ccd;padding:5px 7px;text-align:left;vertical-align:top}
+th{background:#eef}.box{border:1px solid #ccd;border-radius:6px;padding:10px 14px;margin:10px 0;page-break-inside:avoid}
+pre{background:#f4f5fa;padding:8px;white-space:pre-wrap;word-break:break-all;font-size:11px}
+@media print{.noprint{display:none}}
+</style></head><body>
+<button class="noprint" onclick="window.print()">Print / save as PDF</button>
+<h1>SOC Analysis Report</h1>
+<p class="sub">Source: {{ run.filename }} · Run #{{ run.id }} · Generated {{ run.created_at }}<br>
+AI-Powered SOC Log Analyzer - rule-based detection + Isolation Forest anomaly detection</p>
+
+<h2>Executive summary</h2>
+{% set s = run.summary %}
+<p>{{ s.total_lines }} log lines were analysed ({{ s.parsed_events }} security events). <b>{{ s.alerts }}</b> alerts were raised
+({{ s.severity.Critical }} critical, {{ s.severity.High }} high, {{ s.severity.Medium }} medium, {{ s.severity.Low }} low),
+grouped into <b>{{ incidents|length }}</b> incident(s). Highest risk score: <b>{{ s.max_score }}/100</b>.
+The ML layer flagged {{ s.ml_flagged or 0 }} unusual source IP(s).</p>
+
+<h2>Incidents</h2>
+{% for i in incidents %}
+<div class="box"><b>#{{ i.id }} {{ i.title }}</b> <span class="sev {{ i.severity }}">{{ i.severity }} · {{ i.score }}</span><br>
+{{ i.narrative }}<br><small>Kill chain: {{ i.stages|join(" → ") }} · MITRE: {{ i.techniques|join(", ") }}</small></div>
+{% endfor %}
+
+<h2>Alerts and recommended response</h2>
+{% for a in alerts %}
+<div class="box"><b>{{ a.title }}</b> <span class="sev {{ a.severity }}">{{ a.severity }} · {{ a.score }}</span>
+<small>[{{ a.status }}]</small><br>
+{{ a.details }}<br>
+<small>Host {{ a.host }} · IP {{ a.ip or "-" }} · User {{ a.user or "-" }} · {{ a.first_seen }} · {{ a.mitre }} · {{ a.response.sla }}</small>
+{% if a.note %}<br><i>Analyst note: {{ a.note }}</i>{% endif %}
+<ul>{% for p in a.response.phases %}<li><b>{{ p.phase }}:</b> {{ p.steps|join(" ") }}</li>{% endfor %}</ul></div>
+{% endfor %}
+</body></html>

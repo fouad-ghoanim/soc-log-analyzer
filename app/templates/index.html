@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Powered SOC Log Analyzer</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">&#128737;</span>
+    <div><h1>SOC Log Analyzer</h1><small>Risk Scoring &amp; Incident Response Suggestions</small></div></div>
+  <div class="actions">
+    <select id="runSelect" title="Previous analysis runs"></select>
+    <button id="sampleBtn" class="ghost">Run sample log</button>
+    <label class="btn primary">Upload log<input id="fileInput" type="file" accept=".log,.txt,text/plain" hidden></label>
+  </div>
+</header>
+
+<main>
+  <div id="empty" class="empty">
+    <h2>No analysis yet</h2>
+    <p>Upload a Linux <code>auth.log</code> / syslog file, or run the built-in simulated sample to see the full pipeline:<br>
+    Parse &rarr; Detect &rarr; Risk Score &rarr; Response Suggestions &rarr; Dashboard.</p>
+  </div>
+  <div id="msg" class="toast" hidden></div>
+
+  <section id="dash" hidden>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid3">
+      <div class="card"><h3>Alerts by severity</h3><div class="chartbox"><canvas id="cSev"></canvas></div></div>
+      <div class="card"><h3>Alerts by detection rule</h3><div class="chartbox"><canvas id="cRule"></canvas></div></div>
+      <div class="card"><h3>Top attacking IPs</h3><div id="attackers"></div></div>
+    </div>
+    <div class="card"><h3>Login activity timeline (per hour)</h3><div class="chartbox tall"><canvas id="cTime"></canvas></div></div>
+
+    <div class="card">
+      <div class="toolbar"><h3>Incidents <span id="icount" class="muted"></span></h3><span class="muted small">Related alerts merged into one attack story</span></div>
+      <div id="mitre" class="mitre"></div>
+      <div id="incidents"></div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <h3>Alerts <span id="count" class="muted"></span></h3>
+        <div class="chips"><button class="chip" data-s="Critical">Critical</button><button class="chip" data-s="High">High</button><button class="chip" data-s="Medium">Medium</button><button class="chip" data-s="Low">Low</button></div>
+        <div class="filters">
+          <input id="q" type="search" placeholder="Search IP, user, host, rule&hellip;">
+          <select id="fSev"><option value="">All severities</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select>
+          <select id="fStatus"><option value="">All statuses</option><option value="new">New</option><option value="investigating">Investigating</option><option value="resolved">Resolved</option><option value="false_positive">False positive</option></select>
+          <select id="fRule"><option value="">All rule types</option></select>
+          <a id="csv" class="btn ghost" href="#">Export CSV</a>
+          <a id="report" class="btn ghost" href="#" target="_blank" rel="noopener">Report</a>
+        </div>
+      </div>
+      <div class="tablewrap"><table id="tbl">
+        <thead><tr><th data-k="score">Score</th><th data-k="severity">Severity</th><th data-k="rule">Detection</th><th data-k="ip">Source IP</th><th data-k="user">User</th><th data-k="host">Host</th><th data-k="time">First seen</th><th data-k="count">Events</th><th data-k="status">Status</th></tr></thead>
+        <tbody></tbody></table></div>
+    </div>
+  </section>
+</main>
+
+<aside id="drawer" hidden>
+  <button id="closeDrawer" class="close" aria-label="Close">&times;</button>
+  <div id="drawerBody"></div>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
