@@ -20,6 +20,23 @@ const PAGES = {
 const S = {cfg: {demo: false}, runs: [], run: null, alerts: [], incidents: [], rules: [],
   sev: "", st: "", rule: "", q: "", sort: "score", sel: null, tab: "story"};
 const charts = {};
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const sevColor = (s) => `var(--${{Critical: "crit", High: "high", Medium: "med", Low: "low"}[s] || "low"})`;
+const kpi = ([label, value, kind, sev]) => {
+  const tag = sev === undefined ? "div" : "a";
+  return `<${tag} class="kpi ${kind ? "k-" + kind : ""}" ${sev === undefined ? "" : `href="#/alerts" data-sev="${esc(sev)}"`}><span>${esc(label)}</span><b>${esc(value)}</b></${tag}>`;
+};
+const centerText = {id: "centerText", afterDraw(c) {
+  const p = c.getDatasetMeta(0).data[0];
+  if (!p) return;
+  const x = c.ctx;
+  x.save(); x.textAlign = "center"; x.textBaseline = "middle";
+  x.fillStyle = css("--tx"); x.font = "700 28px Segoe UI, sans-serif";
+  x.fillText(c.data.datasets[0].data.reduce((a, b) => a + b, 0), p.x, p.y - 8);
+  x.fillStyle = css("--mut"); x.font = "12px Segoe UI, sans-serif";
+  x.fillText("alerts", p.x, p.y + 16);
+  x.restore();
+}};
 
 async function api(url, opts) {
   const r = await fetch(url, opts);
@@ -79,24 +96,24 @@ function chart(id, cfg) {
   const el = $("#" + id);
   if (!el) return;
   if (typeof Chart === "undefined") { el.parentElement.innerHTML = '<p class="muted">Chart.js unavailable (offline?).</p>'; return; }
-  Chart.defaults.color = "#7f8aa8"; Chart.defaults.borderColor = "#1c2540";
+  Chart.defaults.color = css("--mut"); Chart.defaults.borderColor = css("--line");
   charts[id] = new Chart(el, cfg);
 }
 
 /* ---------------- dashboard ---------------- */
 function vDashboard() {
   const s = S.run.summary;
-  const kp = [["Log lines", s.total_lines], ["Parsed events", s.parsed_events], ["Alerts", s.alerts], ["Incidents", S.incidents.length],
-    ["Critical", s.severity.Critical, "c-crit"], ["High", s.severity.High, "c-high"], ["Max risk score", s.max_score], ["ML-flagged IPs", s.ml_flagged ?? 0, "c-ml"]];
+  const kp = [["Critical", s.severity.Critical, "crit", "Critical"], ["High", s.severity.High, "high", "High"], ["Alerts", s.alerts, "acc", ""],
+    ["ML-flagged IPs", s.ml_flagged ?? 0, "ml"], ["Incidents", S.incidents.length], ["Max risk score", s.max_score], ["Log lines", s.total_lines], ["Parsed events", s.parsed_events]];
   const ml = S.alerts.filter((a) => a.ml_score).sort((a, b) => b.ml_score - a.ml_score);
   const seen = new Set();
   const mlRows = ml.filter((a) => !seen.has(a.ip) && seen.add(a.ip));
   $("#view").innerHTML = `
-  <div class="kpis">${kp.map(([l, v, c]) => `<div class="kpi"><span>${esc(l)}</span><b class="${c || ""}">${esc(v)}</b></div>`).join("")}</div>
+  <div class="kpis">${kp.map(kpi).join("")}</div>
   <div class="grid3">
     <div class="card"><h3>Alerts by severity</h3><div class="chartbox"><canvas id="cSev"></canvas></div></div>
     <div class="card"><h3>Alerts by detection</h3><div class="chartbox"><canvas id="cRule"></canvas></div></div>
-    <div class="card"><h3>Top attacking IPs</h3>${s.top_attackers.map((a) => `<div class="row"><span class="mono">${esc(a.ip)}</span><span class="muted">${esc(a.alerts)} alerts</span></div>`).join("") || '<p class="muted">None detected.</p>'}</div>
+    <div class="card"><h3>Top attacking IPs</h3>${s.top_attackers.map((a) => `<a class="row" href="#/alerts" data-q="${esc(a.ip)}"><span class="mono">${esc(a.ip)}</span><span class="muted">${esc(a.alerts)} alerts &rarr;</span></a>`).join("") || '<p class="muted">None detected.</p>'}</div>
   </div>
   <div class="grid2">
     <div class="card"><h3>Login activity per hour</h3><div class="chartbox tall"><canvas id="cTime"></canvas></div></div>
@@ -105,13 +122,13 @@ function vDashboard() {
         <span class="bar"><i style="width:${Math.round(a.ml_score * 100)}%"></i></span><span class="mono c-ml">${esc(a.ml_score)}</span></div>`).join("") || '<p class="muted">No anomalous sources found.</p>'}
       <p class="muted small" style="margin:10px 0 0">Score 0 to 1: how easy it was to isolate this IP from all others.</p></div>
   </div>`;
-  chart("cSev", {type: "doughnut", data: {labels: SEVS, datasets: [{data: SEVS.map((k) => s.severity[k]), backgroundColor: ["#ef4444", "#f97316", "#eab308", "#3b82f6"], borderWidth: 0}]},
-    options: {maintainAspectRatio: false, cutout: "62%"}});
-  chart("cRule", {type: "bar", data: {labels: Object.keys(s.rules), datasets: [{data: Object.values(s.rules), backgroundColor: "#3b82f6"}]},
+  chart("cSev", {type: "doughnut", data: {labels: SEVS, datasets: [{data: SEVS.map((k) => s.severity[k]), backgroundColor: ["--crit", "--high", "--med", "--low"].map(css), borderColor: css("--panel"), borderWidth: 2}]},
+    options: {maintainAspectRatio: false, cutout: "68%", plugins: {legend: {position: "bottom", labels: {boxWidth: 10, boxHeight: 10}}}}, plugins: [centerText]});
+  chart("cRule", {type: "bar", data: {labels: Object.keys(s.rules).map((t) => (t.length > 26 ? t.slice(0, 25) + "\u2026" : t)), datasets: [{data: Object.values(s.rules), backgroundColor: css("--acc"), borderRadius: 4, maxBarThickness: 16}]},
     options: {indexAxis: "y", maintainAspectRatio: false, plugins: {legend: {display: false}}, scales: {x: {ticks: {precision: 0}}}}});
   chart("cTime", {type: "line", data: {labels: s.timeline.map((t) => t.t), datasets: [
-    {label: "Failed", data: s.timeline.map((t) => t.failed), borderColor: "#ef4444", backgroundColor: "#ef444433", fill: true, tension: .3},
-    {label: "Successful", data: s.timeline.map((t) => t.success), borderColor: "#14b8a6", tension: .3}]},
+    {label: "Failed", data: s.timeline.map((t) => t.failed), borderColor: css("--crit"), backgroundColor: css("--crit") + "26", fill: true, tension: .3},
+    {label: "Successful", data: s.timeline.map((t) => t.success), borderColor: css("--acc"), backgroundColor: css("--acc"), tension: .3}]},
     options: {maintainAspectRatio: false, scales: {y: {beginAtZero: true, ticks: {precision: 0}}}}});
 }
 
@@ -125,11 +142,11 @@ function filtered() {
 }
 function vAlerts() {
   const al = S.alerts;
-  const kp = [["Total", al.length], ["Critical", al.filter((a) => a.severity === "Critical").length, "c-crit"],
-    ["High", al.filter((a) => a.severity === "High").length, "c-high"], ["Unresolved", al.filter(unresolved).length, "c-ml"]];
+  const kp = [["Total", al.length, "acc"], ["Critical", al.filter((a) => a.severity === "Critical").length, "crit"],
+    ["High", al.filter((a) => a.severity === "High").length, "high"], ["Unresolved", al.filter(unresolved).length, "ml"]];
   const rules = [...new Map(al.map((a) => [a.rule, a.title])).entries()];
   $("#view").innerHTML = `
-  <div class="kpis">${kp.map(([l, v, c]) => `<div class="kpi"><span>${esc(l)}</span><b class="${c || ""}">${esc(v)}</b></div>`).join("")}</div>
+  <div class="kpis">${kp.map(kpi).join("")}</div>
   <div class="card">
     <div class="chips" id="fSev"><span class="chip" data-v="">All severities</span>${SEVS.map((s) => `<span class="chip" data-v="${s}">${s}</span>`).join("")}
       <span class="sep"></span><span class="chip" data-st="">All statuses</span>${Object.entries(STATUS).map(([k, v]) => `<span class="chip" data-st="${k}">${v}</span>`).join("")}
@@ -161,7 +178,7 @@ function paintAlerts() {
   $("#list").innerHTML = l.map((a) => `<div class="arow ${a.id === S.sel ? "sel" : ""}" data-id="${esc(a.id)}">
     <span class="dotc bg-${esc(a.severity)}"></span>
     <div class="amain"><div class="at">${esc(a.title)}</div><div class="as">${esc(a.host)}${a.ip ? " · " + esc(a.ip) : ""}${a.user ? " · " + esc(a.user) : ""}</div></div>
-    ${a.ml_score ? '<span class="b ml">ML</span>' : ""}<span class="risk">risk ${esc(a.score)}</span>${sevB(a.severity)}${stB(a.status)}
+    ${a.ml_score ? '<span class="b ml">ML</span>' : ""}<span class="risk">risk ${esc(a.score)}<i><u style="width:${Number(a.score)}%;background:${sevColor(a.severity)}"></u></i></span>${sevB(a.severity)}${stB(a.status)}
     <span class="when">${short(a.first_seen)}</span></div>`).join("") || '<p class="muted" style="padding:20px">No alerts match these filters.</p>';
   paintDetail();
 }
@@ -196,8 +213,8 @@ function paintDetail() {
       <textarea id="wfNote" maxlength="1000" placeholder="Investigation notes..." ${S.cfg.demo ? "disabled" : ""}>${esc(a.note)}</textarea>
       <button class="primary" id="wfSave" ${S.cfg.demo ? "disabled" : ""}>Save</button> <span class="muted small" id="wfMsg">${S.cfg.demo ? "Editing is disabled in the public demo." : ""}</span></div>`;
   }
-  box.innerHTML = `<h3 class="dt">${esc(a.title)}</h3>
-    <div class="meta">${sevB(a.severity)}${stB(a.status)}<span>risk ${esc(a.score)}</span><span>·</span><span>${esc(a.host)}</span><span>·</span><span>${esc(a.first_seen)}</span></div>
+  box.innerHTML = `<div class="dhead"><div class="ring" style="--p:${Number(a.score)};--c:${sevColor(a.severity)}" title="Risk score ${esc(a.score)} of 100"><b>${esc(a.score)}</b></div>
+    <div><h3 class="dt">${esc(a.title)}</h3><div class="meta">${sevB(a.severity)}${stB(a.status)}<span>${esc(a.host)}</span><span>·</span><span>${esc(a.first_seen)}</span></div></div></div>
     <div class="tabs">${Object.entries(tabs).map(([k, v]) => `<button class="tab ${k === S.tab ? "on" : ""}" data-t="${k}">${v}</button>`).join("")}</div>${body}`;
   box.querySelectorAll(".tab").forEach((t) => (t.onclick = () => { S.tab = t.dataset.t; paintDetail(); }));
   const save = $("#wfSave");
@@ -210,7 +227,7 @@ function paintDetail() {
 
 /* ---------------- incidents ---------------- */
 function vIncidents() {
-  $("#view").innerHTML = S.incidents.map((i) => `<div class="inc">
+  $("#view").innerHTML = S.incidents.map((i) => `<div class="inc i-${esc(i.severity)}">
     <div class="inchead">${sevB(i.severity)}<b>#${esc(i.id)} ${esc(i.title)}</b><span class="risk">risk ${esc(i.score)}</span>
       <span class="muted small" style="margin-left:auto">${esc(i.alert_ids.length)} alert(s) · ${esc(i.first_seen)}</span></div>
     <div class="stages" style="margin:10px 0">${i.stages.map((s, k) => (k ? '<span class="muted">→</span>' : "") + `<span class="stage">${esc(s)}</span>`).join("")}</div>
@@ -285,6 +302,19 @@ $("#gsearch").addEventListener("input", (e) => {
 });
 $("#menuBtn").addEventListener("click", () => $("#side").classList.toggle("open"));
 window.addEventListener("hashchange", route);
+// Dashboard shortcuts: a severity card or an attacker IP opens Alerts already filtered.
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-sev], [data-q]");
+  if (!el) return;
+  S.sev = el.dataset.sev || ""; S.st = S.rule = ""; S.q = el.dataset.q || ""; S.sel = null;
+  $("#gsearch").value = S.q;
+});
+$("#themeBtn").addEventListener("click", () => {
+  const t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("theme", t); } catch (e) {}
+  if ((location.hash || "#/dashboard") === "#/dashboard") route();
+});
 guard(async () => {
   S.cfg = await api("/api/config");
   S.rules = await api("/api/rules");
