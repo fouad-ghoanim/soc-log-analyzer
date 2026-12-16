@@ -42,6 +42,7 @@ const centerText = {id: "centerText", afterDraw(c) {
 
 async function api(url, opts) {
   const r = await fetch(url, opts);
+  if (r.status === 401) { location.href = "/login"; throw new Error("Sign in required."); }
   if (!r.ok) {
     let m = r.statusText;
     try { m = (await r.json()).error || m; } catch (e) {}

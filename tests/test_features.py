@@ -50,3 +50,18 @@ def test_mostly_wrong_rule_is_reduced_but_confirmed_source_is_not():
             "score_breakdown": {"base": 50}}
     new, real = adjust([{**base, "ip": "new"}, {**base, "ip": "real"}], learn(v))
     assert new["score"] == 50 - round(15 * 3 / 4) and real["score"] == 50
+
+
+def test_login_page_session_and_lockout(tmp_path):
+    app = create_app(str(tmp_path / "l.db"), demo=False, password="s3cret")
+    c = app.test_client()
+    page = c.get("/")
+    assert page.status_code == 401 and b'name="password"' in page.data and "WWW-Authenticate" not in page.headers
+    assert c.get("/api/runs").status_code == 401
+    assert c.post("/login", data={"password": "s3cret"}).status_code == 302
+    assert c.get("/api/runs").status_code == 200
+    c.post("/logout")
+    assert c.get("/api/runs").status_code == 401
+    for _ in range(5):
+        assert c.post("/login", data={"password": "no"}).status_code == 401
+    assert c.post("/login", data={"password": "s3cret"}).status_code == 429

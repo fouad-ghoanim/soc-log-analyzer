@@ -27,6 +27,7 @@
       <a href="#/mitre" data-r="mitre"><i>&#9678;</i>MITRE coverage</a>
       <a href="#/eval" data-r="eval"><i>&#10003;</i>Evaluation</a>
     </nav>
+    {% if protected %}<form class="logout" method="post" action="/logout"><button type="submit">Sign out</button></form>{% endif %}
     <div class="sidefoot">Parse &rarr; Detect &rarr; ML &rarr; Score &rarr; Respond</div>
   </aside>
 

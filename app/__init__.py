@@ -5,9 +5,11 @@ import csv
 import hmac
 import io
 import os
+import secrets
+import time
 from pathlib import Path
 
-from flask import Flask, Response, abort, jsonify, render_template, request
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session
 
 from .controller import analyze_text
 from .correlation import build_incidents
@@ -20,6 +22,16 @@ from .storage import Storage
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+LOGIN_ATTEMPTS = 5          # failed sign-ins from one address ...
+LOGIN_LOCK_SECONDS = 300    # ... lock it for this long (our own brute-force protection)
+
+
+def _secret_key(folder: Path) -> bytes:
+    """Random key that signs the session cookie; created once, next to the database."""
+    path = folder / "secret.key"
+    if not path.exists():
+        path.write_bytes(secrets.token_bytes(32))
+    return path.read_bytes()
 
 
 def create_app(db_path: str | None = None, demo: bool | None = None, password: str | None = None) -> Flask:
@@ -32,15 +44,61 @@ def create_app(db_path: str | None = None, demo: bool | None = None, password: s
     db_path = db_path or os.environ.get("SOC_DB_PATH") or str(BASE_DIR / "data" / "soc.db")
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     store = Storage(db_path)
+    hosted = "PYTHONANYWHERE_DOMAIN" in os.environ     # behind their HTTPS proxy
+    app.secret_key = _secret_key(Path(db_path).parent)
+    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=hosted)
+    failures: dict[str, list[float]] = {}
+
+    def password_ok(given: str) -> bool:
+        return hmac.compare_digest(given.encode(), password.encode())
+
+    def session_token() -> str:        # changing the password signs everyone out
+        return hmac.new(app.secret_key, password.encode(), "sha256").hexdigest()
+
+    def recent_failures() -> list[float]:
+        who = (request.headers.get("X-Real-IP") if hosted else None) or request.remote_addr or "?"
+        cutoff = time.time() - LOGIN_LOCK_SECONDS
+        failures[who] = [t for t in failures.get(who, []) if t > cutoff]
+        return failures[who]
+
+    def login_page(error: str = "", status: int = 401):
+        return render_template("login.html", error=error), status
 
     @app.before_request
     def guard():
-        if password:
-            auth = request.authorization
-            if not auth or not hmac.compare_digest((auth.password or "").encode(), password.encode()):
-                return Response("Authentication required", 401, {"WWW-Authenticate": 'Basic realm="SOC Analyzer"'})
-        if demo and request.method not in ("GET", "HEAD") and request.path != "/api/analyze-sample":
+        public = request.path in ("/login", "/logout", "/healthz") or request.path.startswith("/static/")
+        if password and not public:
+            auth = request.authorization        # HTTP Basic still works for scripts
+            signed_in = hmac.compare_digest(str(session.get("auth", "")), session_token())
+            if not signed_in and not (auth and password_ok(auth.password or "")):
+                if request.path.startswith("/api/") and not request.path.endswith(("/report", "/export.csv")):
+                    return jsonify(error="Sign in required."), 401
+                return login_page()
+        if (demo and request.method not in ("GET", "HEAD")
+                and request.path not in ("/api/analyze-sample", "/login", "/logout")):
             return jsonify(error="Disabled in public demo mode."), 403
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if not password:
+            return redirect("/")
+        if request.method == "GET":
+            return login_page(status=200)
+        tries = recent_failures()
+        if len(tries) >= LOGIN_ATTEMPTS:
+            return login_page("Too many wrong attempts. Try again in a few minutes.", 429)
+        if not password_ok(request.form.get("password", "")):
+            tries.append(time.time())
+            return login_page("Wrong password.")
+        tries.clear()
+        session.clear()
+        session["auth"] = session_token()
+        return redirect("/")
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect("/")
 
     @app.get("/api/config")
     def config():
@@ -92,7 +150,7 @@ def create_app(db_path: str | None = None, demo: bool | None = None, password: s
 
     @app.get("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", protected=bool(password))
 
     @app.post("/api/analyze")
     def analyze():

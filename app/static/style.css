@@ -154,3 +154,11 @@ pre.ev.live{height:420px;max-height:420px;font-size:11px}
 @media(max-width:1100px){.grid3.even{grid-template-columns:minmax(0,1fr)}}
 .big{font-size:28px;display:block}
 .score{font-variant-numeric:tabular-nums;font-weight:600}.score.good{color:var(--ok-t)}.score.mid{color:var(--med-t)}.score.bad{color:var(--crit-t)}
+/* sign in */
+.login{min-height:100vh;display:grid;place-items:center;padding:20px}
+.login form{width:100%;max-width:360px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px;box-shadow:var(--shadow)}
+.login svg{color:var(--acc)}.login h1{font-size:20px;margin:10px 0 2px}.login p{color:var(--mut);margin:0 0 18px}
+.login label{display:block;font-size:12px;color:var(--mut);margin-bottom:6px}
+.login input{width:100%;margin-bottom:14px}.login button{width:100%}
+.login .err{color:var(--crit-t);margin:0 0 12px}
+.logout{padding:0 10px 10px}.logout button{width:100%}
