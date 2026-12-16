@@ -12,7 +12,10 @@ from flask import Flask, Response, abort, jsonify, render_template, request
 from .controller import analyze_text
 from .correlation import build_incidents
 from .detector import RULE_INFO, RULES
+from .evaluation import evaluate
+from .feedback import RULE_MIN_VERDICTS, learn, rule_penalty, SAME_SOURCE_PENALTY
 from .scorer import BASE
+from .simulator import SIMULATIONS, simulate
 from .storage import Storage
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -47,6 +50,35 @@ def create_app(db_path: str | None = None, demo: bool | None = None, password: s
     def rules():
         return jsonify([{"rule": k, "title": t, "mitre": m, "base": BASE.get(k), "description": RULE_INFO[k],
                          "type": "ML" if k == "ML_ANOMALY" else "Rule"} for k, (t, m) in RULES.items()])
+
+    @app.get("/api/evaluation")
+    def evaluation():
+        return jsonify(evaluate())
+
+    @app.get("/api/simulations")
+    def simulations():
+        return jsonify([{"key": k, "title": v[0]} for k, v in SIMULATIONS.items()])
+
+    @app.get("/api/simulations/<name>")
+    def simulation(name):
+        if name not in SIMULATIONS:
+            abort(404)
+        return jsonify(simulate(name))
+
+    @app.get("/api/feedback")
+    def feedback():
+        m = learn(store.get_verdicts())
+        return jsonify(
+            sources=[{"rule": RULES[r][0], "source": s, "penalty": SAME_SOURCE_PENALTY}
+                     for r, s in sorted(m["false_sources"])],
+            rules=[{"rule": RULES[r][0], "verdicts": t, "false_positives": w, "penalty": rule_penalty(t, w)}
+                   for r, (t, w) in sorted(m["rules"].items())],
+            confirmed=len(m["real_sources"]), min_verdicts=RULE_MIN_VERDICTS)
+
+    @app.delete("/api/feedback")
+    def reset_feedback():
+        store.clear_feedback()
+        return "", 204
 
     @app.get("/healthz")
     def healthz():

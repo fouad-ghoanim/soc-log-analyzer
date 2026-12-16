@@ -16,6 +16,8 @@ const PAGES = {
   runs: ["Analyses", "Upload logs and revisit previous runs"],
   rules: ["Detection rules", "Transparent rules plus the ML anomaly layer"],
   mitre: ["MITRE ATT&CK coverage", "Techniques detected in this analysis"],
+  live: ["Live attack", "Watch the pipeline react while an attack is happening"],
+  eval: ["Evaluation", "Detection quality measured on labelled simulated logs"],
 };
 const S = {cfg: {demo: false}, runs: [], run: null, alerts: [], incidents: [], rules: [],
   sev: "", st: "", rule: "", q: "", sort: "score", sel: null, tab: "story"};
@@ -82,11 +84,12 @@ function route() {
   $("#pageSub").textContent = PAGES[page][1];
   $("#side").classList.remove("open");
   $("#view").onclick = null;
+  stopLive();
   Object.values(charts).forEach((c) => c.destroy());
   for (const k in charts) delete charts[k];
-  const needsRun = !["runs", "rules"].includes(page);
+  const needsRun = !["runs", "rules", "live", "eval"].includes(page);
   if (needsRun && !S.run) return ($("#view").innerHTML = emptyState());
-  ({dashboard: vDashboard, alerts: vAlerts, incidents: vIncidents, runs: vRuns, rules: vRules, mitre: vMitre})[page]();
+  ({dashboard: vDashboard, alerts: vAlerts, incidents: vIncidents, runs: vRuns, rules: vRules, mitre: vMitre, live: vLive, eval: vEval})[page]();
 }
 function emptyState() {
   return `<div class="empty"><h2>No analysis yet</h2><p>Run the bundled simulated log${S.cfg.demo ? "" : " or upload a Linux <code>auth.log</code>"} to see the full pipeline:<br>
@@ -192,6 +195,7 @@ function paintDetail() {
   if (S.tab === "story") {
     const cur = inc?.timeline.find((t) => t.alert_id === a.id)?.stage;
     body = `<div class="box"><h4>What happened</h4>${esc(a.details)}</div>
+    ${a.learned ? `<div class="box learnbox"><h4>Learned from analyst feedback</h4>${esc(a.learned)}</div>` : ""}
     ${a.ml_score ? `<div class="box mlbox"><h4>Machine-learning signal</h4>Isolation Forest anomaly score <b>${esc(a.ml_score)}</b> (0 = normal, 1 = most unusual of all source IPs).
       ${a.flags.includes("ml_only") ? "No detection rule matched: <b>found by the model only</b>." : "A rule also matched, so the model raised the risk score."}</div>` : ""}
     ${inc ? `<div class="box"><h4>Progression · incident #${esc(inc.id)}</h4><div class="stages">${inc.stages.map((s, i) => (i ? '<span class="muted">→</span>' : "") + `<span class="stage ${s === cur ? "cur" : ""}">${esc(s)}</span>`).join("")}</div>
@@ -202,7 +206,7 @@ function paintDetail() {
       <div><span>Host</span>${esc(a.host)}</div><div><span>Time window</span>${esc(a.first_seen)} → ${esc(String(a.last_seen).slice(11))}</div></div></div>`;
   } else if (S.tab === "score") {
     body = `<div class="box"><h4>Why risk ${esc(a.score)}/100</h4>${Object.entries(a.score_breakdown).map(([k, v]) =>
-      `<div class="sbar"><span>${esc(k.replace("_", " "))}</span><i style="width:${Math.max(2, v / 80 * 220)}px"></i><b>+${esc(v)}</b></div>`).join("")}</div>
+      `<div class="sbar"><span>${esc(k.replace("_", " "))}</span><i class="${v < 0 ? "neg" : ""}" style="width:${Math.max(2, Math.abs(v) / 80 * 220)}px"></i><b>${v < 0 ? "" : "+"}${esc(v)}</b></div>`).join("")}</div>
       <p class="muted small">Severity: Critical ≥ 80, High ≥ 60, Medium ≥ 40, otherwise Low. The sum is capped at 100.</p>`;
   } else if (S.tab === "response") {
     body = `<p><b>${esc(a.response.sla)}</b></p>` + a.response.phases.map((p) => `<div class="phase"><b>${esc(p.phase)}</b><ul>${p.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ul></div>`).join("");
@@ -220,8 +224,9 @@ function paintDetail() {
   const save = $("#wfSave");
   if (save) save.onclick = () => guard(async () => {
     await api(`/api/alerts/${a.id}`, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({status: $("#wfSt").value, note: $("#wfNote").value})});
-    a.status = $("#wfSt").value; a.note = $("#wfNote").value;
-    paintAlerts(); S.tab = "workflow"; paintDetail(); $("#wfMsg").textContent = "Saved";
+    const id = a.id;
+    await openRun(S.run.id);             // verdicts can change scores, so reload them
+    S.sel = id; S.tab = "workflow"; paintAlerts(); $("#wfMsg").textContent = "Saved";
   });
 }
 
@@ -274,7 +279,98 @@ function vRules() {
   $("#view").innerHTML = `<div class="card"><table class="tbl"><thead><tr><th>Detection</th><th>Type</th><th>MITRE</th><th>Base score</th><th>Logic</th><th>Hits in this run</th></tr></thead><tbody>
   ${S.rules.map((r) => `<tr><td><b>${esc(r.title)}</b></td><td><span class="b ${r.type === "ML" ? "ml" : "st-new"}">${esc(r.type)}</span></td><td>${esc(r.mitre)}</td>
     <td>${esc(r.base)}</td><td class="muted">${esc(r.description)}</td><td>${esc(cnt[r.rule] || 0)}</td></tr>`).join("")}</tbody></table></div>
-  <p class="muted small">Final score = base + frequency + privilege + timing + host criticality + external IP + attack chain + ML anomaly (capped at 100).</p>`;
+  <p class="muted small">Final score = base + frequency + privilege + timing + host criticality + external IP + attack chain + ML anomaly - analyst feedback (0 to 100).</p>
+  <div class="card" id="learned"></div>`;
+  paintLearned();
+}
+function paintLearned() {
+  guard(async () => {
+    const f = await api("/api/feedback");
+    const box = $("#learned");
+    if (!box) return;
+    box.innerHTML = `<h3>What the system learned from analyst verdicts</h3>
+    ${f.rules.length ? `<table class="tbl"><thead><tr><th>Detection</th><th>Judged sources</th><th>False positives</th><th>Reduction for new sources</th></tr></thead><tbody>
+      ${f.rules.map((r) => `<tr><td>${esc(r.rule)}</td><td>${esc(r.verdicts)}</td><td>${esc(r.false_positives)}</td><td>${r.penalty ? "-" + esc(r.penalty) : "none"}</td></tr>`).join("")}</tbody></table>
+      ${f.sources.map((s) => `<div class="row"><span>${esc(s.rule)} from <span class="mono">${esc(s.source)}</span></span><b>-${esc(s.penalty)}</b></div>`).join("")}
+      ${S.cfg.demo ? "" : '<p><button id="forget">Forget everything learned</button></p>'}` :
+      '<p class="muted">Nothing yet. Set an alert to "False positive" or "Resolved" in its Workflow tab.</p>'}
+    <p class="muted small">A source marked as a false positive loses 30 points for the same detection. After ${esc(f.min_verdicts)} judged sources, a mostly-wrong detection loses up to 15 points everywhere.</p>`;
+    const b = $("#forget");
+    if (b) b.onclick = () => guard(async () => {
+      await api("/api/feedback", {method: "DELETE"});
+      if (S.run) await openRun(S.run.id); else paintLearned();
+    });
+  });
+}
+
+/* ---------------- live attack ---------------- */
+let liveTimer = null;
+function stopLive() { clearInterval(liveTimer); liveTimer = null; }
+function vLive() {
+  $("#view").innerHTML = `
+  <div class="card"><div class="filters" style="margin:0"><select id="simSel"></select>
+    <button class="primary" id="simStart">Start attack</button>
+    <span class="muted small" id="simInfo">Simulated log, replayed through the real pipeline. Nothing is saved.</span></div></div>
+  <div class="split"><div class="card"><h3>Incoming log</h3><pre class="ev live" id="simLog"></pre></div>
+    <div class="card"><h3>Alerts raised by the analyzer</h3><div class="gauge"><b id="simMax">0</b><span>highest risk score</span></div><div id="simAlerts"><p class="muted">Waiting for events...</p></div></div></div>`;
+  guard(async () => {
+    const list = await api("/api/simulations");
+    if ($("#simSel")) $("#simSel").innerHTML = list.map((s) => `<option value="${esc(s.key)}">${esc(s.title)}</option>`).join("");
+  });
+  $("#simStart").onclick = () => guard(async () => {
+    stopLive();
+    const d = await api(`/api/simulations/${$("#simSel").value}`);
+    if (!$("#simLog")) return;
+    stopLive();
+    $("#simLog").textContent = ""; $("#simMax").textContent = "0";
+    $("#simAlerts").innerHTML = '<p class="muted">Waiting for events...</p>';
+    $("#simInfo").textContent = `Source under watch: ${d.attacker} · ${d.background} background log lines from normal users`;
+    let n = 0, shown = 0;
+    const seen = new Set();
+    liveTimer = setInterval(() => {
+      const f = d.frames[n++];
+      $("#simLog").textContent += d.lines.slice(shown, f.upto).join("\n") + "\n";
+      shown = f.upto;
+      $("#simLog").scrollTop = $("#simLog").scrollHeight;
+      $("#simMax").textContent = f.alerts.length ? f.alerts[0].score : 0;
+      $("#simMax").style.color = f.alerts.length ? sevColor(f.alerts[0].severity) : "";
+      if (f.alerts.length) $("#simAlerts").innerHTML = f.alerts.map((a) => `<div class="box ${seen.has(a.key) ? "" : "new"}">
+        <div class="inchead">${sevB(a.severity)}<b>${esc(a.title)}</b><span class="risk" style="margin-left:auto">risk ${esc(a.score)}</span></div>
+        <div class="muted small" style="margin-top:6px">${esc(a.details)}</div></div>`).join("");
+      f.alerts.forEach((a) => seen.add(a.key));
+      if (n >= d.frames.length) {
+        stopLive();
+        if (!f.alerts.length) $("#simAlerts").innerHTML = '<p class="muted">The analyzer raised no alert.</p>';
+      }
+    }, 700);
+  });
+}
+
+/* ---------------- evaluation ---------------- */
+function vEval() {
+  $("#view").innerHTML = '<p class="muted">Running the detectors on the labelled logs...</p>';
+  guard(async () => {
+    const e = await api("/api/evaluation");
+    if (location.hash !== "#/eval") return;
+    const pc = (v) => Math.round(v * 100) + "%";
+    const cell = (s, m) => {
+      if (!s.total) return "-";
+      const n = s.flagged[m], good = s.attack ? n / s.total : 1 - n / s.total;
+      return `<span class="score ${good >= 0.8 ? "good" : good >= 0.4 ? "mid" : "bad"}">${n}/${s.total}</span>`;
+    };
+    const table = (title, rows) => `<div class="card"><h3>${title}</h3><table class="tbl"><thead><tr><th>Scenario</th>${e.methods.map((m) => `<th>${esc(m.label)}</th>`).join("")}</tr></thead><tbody>
+      ${rows.map((s) => `<tr><td>${esc(s.label)}</td>${e.methods.map((m) => `<td>${cell(s, m.key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    $("#view").innerHTML = `
+    <div class="grid3 even">${e.methods.map((m) => `<div class="card"><h3>${esc(m.label)}</h3>
+      <div class="facts"><div><span>Precision</span><b class="big">${pc(m.precision)}</b></div><div><span>Recall</span><b class="big">${pc(m.recall)}</b></div>
+      <div><span>F1</span>${pc(m.f1)}</div><div><span>Attackers caught</span>${esc(m.tp)} of ${esc(m.tp + m.fn)}</div>
+      <div><span>Attackers missed</span>${esc(m.fn)}</div><div><span>False alarms</span>${esc(m.fp)}</div></div></div>`).join("")}</div>
+    ${table("Attacks: how many were flagged (more is better)", e.scenarios.filter((s) => s.attack))}
+    ${table("Legitimate users: how many were flagged (fewer is better)", e.scenarios.filter((s) => !s.attack))}
+    <p class="muted small">Measured per source IP over ${esc(e.trials)} labelled logs generated by this project (fixed random seeds, so the numbers are repeatable).
+    Precision = how many flagged IPs were really attackers. Recall = how many attackers were flagged.
+    The data is simulated: these numbers compare the methods with each other and are not a claim about real-world accuracy.</p>`;
+  });
 }
 function vMitre() {
   const hits = {};

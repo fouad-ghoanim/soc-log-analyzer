@@ -141,3 +141,16 @@ code{background:var(--panel2);padding:1px 6px;border-radius:5px}
  .app{grid-template-columns:1fr}.side{position:fixed;left:-250px;width:232px;z-index:20;transition:left .2s}.side.open{left:0}
  .menu{display:block}.when{display:none}.top{position:static}
 }
+/* live attack, evaluation, feedback */
+[hidden]{display:none!important}
+pre.ev.live{height:420px;max-height:420px;font-size:11px}
+.gauge{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}.gauge b{font-size:44px;line-height:1}.gauge span{color:var(--mut)}
+.box.new{animation:pop .7s ease-out}
+@keyframes pop{from{transform:translateY(-6px);border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 40%,transparent)}}
+@media(prefers-reduced-motion:reduce){.box.new{animation:none}}
+.learnbox{border-color:color-mix(in srgb,var(--ok) 50%,transparent);background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.sbar i.neg{background:var(--ok)}
+.grid3.even{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:1100px){.grid3.even{grid-template-columns:minmax(0,1fr)}}
+.big{font-size:28px;display:block}
+.score{font-variant-numeric:tabular-nums;font-weight:600}.score.good{color:var(--ok-t)}.score.mid{color:var(--med-t)}.score.bad{color:var(--crit-t)}

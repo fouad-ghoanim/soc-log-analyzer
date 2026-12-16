@@ -6,6 +6,8 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime
 
+from .feedback import adjust, learn, source_of
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -26,6 +28,14 @@ CREATE TABLE IF NOT EXISTS alert_status (
     alert_id INTEGER PRIMARY KEY REFERENCES alerts(id) ON DELETE CASCADE,
     status TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+-- analyst verdicts: kept even when the analysis they came from is deleted
+CREATE TABLE IF NOT EXISTS feedback (
+    alert_id INTEGER PRIMARY KEY,
+    rule TEXT NOT NULL,
+    source TEXT NOT NULL,
+    verdict TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 """
@@ -71,8 +81,20 @@ class Storage:
             r = c.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
         if not r:
             return None
-        return {"id": r["id"], "filename": r["filename"], "created_at": r["created_at"],
-                "summary": json.loads(r["summary"])}
+        summary = json.loads(r["summary"])
+        alerts = self.get_alerts(run_id)      # scores may have changed through analyst feedback
+        summary["severity"] = {s: sum(a["severity"] == s for a in alerts) for s in summary["severity"]}
+        summary["max_score"] = max((a["score"] for a in alerts), default=0)
+        return {"id": r["id"], "filename": r["filename"], "created_at": r["created_at"], "summary": summary}
+
+    def get_verdicts(self) -> list[dict]:
+        with closing(self._conn()) as c:
+            rows = c.execute("SELECT rule, source, verdict FROM feedback ORDER BY updated_at, alert_id").fetchall()
+        return [dict(r) for r in rows]
+
+    def clear_feedback(self) -> None:
+        with closing(self._conn()) as c, c:
+            c.execute("DELETE FROM feedback")
 
     def get_alerts(self, run_id: int) -> list[dict]:
         with closing(self._conn()) as c:
@@ -85,12 +107,20 @@ class Storage:
             a = json.loads(r["body"])
             a.update(id=r["id"], status=r["status"] or "new", note=r["note"] or "", status_updated=r["updated_at"])
             out.append(a)
-        return out
+        adjust(out, learn(self.get_verdicts()))
+        return sorted(out, key=lambda a: -a["score"])
 
     def set_status(self, alert_id: int, status: str, note: str) -> bool:
         with closing(self._conn()) as c, c:
-            if not c.execute("SELECT 1 FROM alerts WHERE id=?", (alert_id,)).fetchone():
+            row = c.execute("SELECT rule, body FROM alerts WHERE id=?", (alert_id,)).fetchone()
+            if not row:
                 return False
+            now = datetime.now().isoformat(sep=" ")
+            if status in ("false_positive", "resolved"):
+                c.execute("INSERT OR REPLACE INTO feedback VALUES (?,?,?,?,?)",
+                          (alert_id, row["rule"], source_of(json.loads(row["body"])), status, now))
+            else:
+                c.execute("DELETE FROM feedback WHERE alert_id=?", (alert_id,))
             c.execute(
                 "INSERT INTO alert_status(alert_id, status, note, updated_at) VALUES (?,?,?,?) "
                 "ON CONFLICT(alert_id) DO UPDATE SET status=excluded.status, note=excluded.note, "
